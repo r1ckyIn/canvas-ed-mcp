@@ -15,6 +15,7 @@ import re
 from datetime import datetime
 from enum import Enum
 from typing import Optional, List, Dict, Any
+from urllib.parse import urlparse
 
 import httpx
 from mcp.server.fastmcp import FastMCP
@@ -25,8 +26,16 @@ from pydantic import BaseModel, Field, ConfigDict, field_validator
 # ============================================================================
 
 # Canvas API Configuration
-CANVAS_BASE_URL = "https://canvas.sydney.edu.au/api/v1"
+# Any Canvas school works by setting the CANVAS_BASE_URL env var
+# (e.g. "https://canvas.myuni.edu/api/v1"); default is University of Sydney.
+CANVAS_BASE_URL = os.getenv("CANVAS_BASE_URL", "https://canvas.sydney.edu.au/api/v1")
 CANVAS_API_TOKEN = os.getenv("CANVAS_API_TOKEN", "")
+
+# Unit Outline fetching itself is USYD-specific (tab discovery + HTML parsing),
+# but its SSRF allowlist follows the configured Canvas host so a custom
+# CANVAS_BASE_URL is not hard-blocked: canvas.sydney.edu.au -> sydney.edu.au.
+_canvas_host = urlparse(CANVAS_BASE_URL).hostname or "canvas.sydney.edu.au"
+UNIT_OUTLINE_DOMAIN = _canvas_host.split(".", 1)[1] if _canvas_host.count(".") >= 2 else _canvas_host
 
 # Ed Discussion API Configuration
 # University of Sydney uses Australia region
@@ -411,12 +420,11 @@ class FetchUnitOutlineInput(BaseModel):
 
     @field_validator('unit_outline_url')
     @classmethod
-    def validate_sydney_domain(cls, v: str) -> str:
-        """Restrict URLs to sydney.edu.au to prevent SSRF"""
-        from urllib.parse import urlparse
-        parsed = urlparse(v)
-        if not parsed.hostname or not parsed.hostname.endswith('sydney.edu.au'):
-            raise ValueError("URL must be a sydney.edu.au domain")
+    def validate_outline_domain(cls, v: str) -> str:
+        """Restrict URLs to the configured school's domain to prevent SSRF"""
+        host = urlparse(v).hostname
+        if not host or not (host == UNIT_OUTLINE_DOMAIN or host.endswith('.' + UNIT_OUTLINE_DOMAIN)):
+            raise ValueError(f"URL must be a {UNIT_OUTLINE_DOMAIN} domain")
         return v
 
 
