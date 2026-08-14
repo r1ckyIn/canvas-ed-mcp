@@ -31,11 +31,18 @@ from pydantic import BaseModel, Field, ConfigDict, field_validator
 CANVAS_BASE_URL = os.getenv("CANVAS_BASE_URL", "https://canvas.sydney.edu.au/api/v1")
 CANVAS_API_TOKEN = os.getenv("CANVAS_API_TOKEN", "")
 
-# Unit Outline fetching itself is USYD-specific (tab discovery + HTML parsing),
-# but its SSRF allowlist follows the configured Canvas host so a custom
-# CANVAS_BASE_URL is not hard-blocked: canvas.sydney.edu.au -> sydney.edu.au.
-_canvas_host = urlparse(CANVAS_BASE_URL).hostname or "canvas.sydney.edu.au"
-UNIT_OUTLINE_DOMAIN = _canvas_host.split(".", 1)[1] if _canvas_host.count(".") >= 2 else _canvas_host
+_canvas_host = urlparse(CANVAS_BASE_URL).hostname
+if not _canvas_host:
+    raise ValueError(
+        f"CANVAS_BASE_URL must be a full URL like https://canvas.sydney.edu.au/api/v1, got {CANVAS_BASE_URL!r}"
+    )
+# Unit Outline fetching itself is USYD-specific (tab discovery + HTML parsing), but its
+# SSRF allowlist follows the configured instance instead of staying hardcoded to Sydney.
+# USYD outlines live on www.sydney.edu.au, so the default allows sydney.edu.au and its
+# subdomains; a custom instance allows only its own Canvas host and subdomains. No
+# parent-domain guessing: stripping a label can land on a public suffix (edu.au) or a
+# shared SaaS apex (instructure.com), silently widening the allowlist.
+UNIT_OUTLINE_DOMAIN = "sydney.edu.au" if _canvas_host == "canvas.sydney.edu.au" else _canvas_host
 
 # Ed Discussion API Configuration
 # University of Sydney uses Australia region
